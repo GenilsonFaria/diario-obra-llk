@@ -28,7 +28,7 @@ function avisar(t, ms = 4000) { const a = $('#aviso'); a.textContent = t; a.clas
 const topo = (titulo, volta, dir = '') => $('#topo').innerHTML = `<div class="barra">${volta ? `<a href="${volta}" aria-label="Voltar">&#8592;</a>` : ''}<h1>${esc(titulo)}</h1>${dir}</div>`;
 const abas = at => {
   topo('LLK Obras', '', '<a href="#/ajustes">Ajustes</a>');
-  $('#topo').insertAdjacentHTML('beforeend', `<nav class="passos" aria-label="Seções">${[['diarios', 'Diários'], ['presencas', 'Presenças'], ['colaboradores', 'Equipe'], ['obras', 'Obras']].map(([k, n]) => `<a data-r href="#/${k}" ${k === at ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`);
+  $('#topo').insertAdjacentHTML('beforeend', `<nav class="passos" aria-label="Seções">${[['diarios', 'Diários'], ['colaboradores', 'Equipe'], ['obras', 'Obras']].map(([k, n]) => `<a data-r href="#/${k}" ${k === at ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`);
 };
 const ir = h => { location.hash = h; };
 const inp = (p, r, v, ex = '') => `<label>${r}<input data-p="${p}" value="${esc(v)}" ${ex}></label>`;
@@ -50,6 +50,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && tSa
 const definir = (o, p, v) => { const k = p.split('.'), u = k.pop(); k.reduce((a, c) => a[c], o)[u] = v; };
 
 async function novoDiario(obra) {
+  const ja = (await DB.todos('diarios')).find(x => x.obraId === obra.id && x.data === hoje());
+  if (ja && confirm(`Já existe o diário de hoje desta obra (RDO ${String(ja.numero).padStart(3, '0')}). Abrir esse em vez de criar outro?`)) return ir(`#/d/${ja.id}/equipe`);
   await trazerPres(obra.id, hoje());
   const pres = await efetivoDaPresenca(obra.id, hoje()), nomes = await presentesDoDia(obra.id, hoje());
   const ds = (await DB.todos('diarios')).filter(d => d.obraId === obra.id).sort((a, b) => b.data.localeCompare(a.data) || b.numero - a.numero), u = ds[0];
@@ -59,12 +61,12 @@ async function novoDiario(obra) {
     numero: ds.reduce((m, x) => Math.max(m, +x.numero || 0), 0) + 1, responsavel: u?.responsavel || obra.supervisor || '',
     inicio: u?.inicio || '07:00', intervalo: u?.intervalo || '1 hora', termino: u?.termino || '17:00',
     clima: { manha: cl(), tarde: cl(), noite: cl() },
-    efetivo: pres || (u?.efetivo.length ? u.efetivo.map(e => ({ f: e.f, p: e.p, x: 0 })) : FUNCOES.map(f => ({ f, p: 0, x: 0 }))), presentes: nomes || [], efetivoManual: false,
+    efetivo: pres || [], presentes: nomes || [],
     servicos: [{ local: '', desc: '', qtd: '', sit: 'Em andamento' }], equipamentos: structuredClone(u?.equipamentos || []), materiais: [],
     seg: { dds: '', tema: '', epi: '', area: '', acidente: '', acidenteDesc: '' }, ocorrencias: '', programacao: '', obsEng: '',
     fotos: [], ass: { sup: null, eng: null }, rev: 1, criado: Date.now(), alterado: Date.now(), sync: null, fila: false
   };
-  await DB.gravar('diarios', d); ir(`#/d/${d.id}/dados`);
+  await DB.gravar('diarios', d); ir(`#/d/${d.id}/equipe`);
 }
 
 const etiquetas = d => {
@@ -77,11 +79,12 @@ const etiquetas = d => {
 async function telaInicio() {
   const h = location.hash; abas('diarios');
   const ds = (await DB.todos('diarios')).sort((a, b) => b.data.localeCompare(a.data) || b.criado - a.criado), obras = await ativos('obras'); if (location.hash !== h) return;
+  if (GH.pronto() && localStorage.getItem('diariollk.expirou')) setTimeout(() => $('#tela')?.insertAdjacentHTML('afterbegin', '<div class="cartao" style="border-color:var(--erro)"><b>Acesso ao GitHub expirado</b>Os diários continuam salvos aqui, mas não são transmitidos. Peça um novo link de acesso ao supervisor.</div>'), 0);
   const filtro = sessionStorage.getItem('filtro') || '', lista = ds.filter(d => !filtro || d.obraId === filtro);
   $('#tela').innerHTML = (obras.length > 1 ? `<label>Mostrar obra<select id="filtro"><option value="">Todas</option>${obras.map(o => `<option value="${esc(o.id)}" ${o.id === filtro ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label><br>` : '') +
     (lista.map(d => `<a class="cartao" href="#/d/${d.id}/dados"><b>${esc(d.obra.nome)}</b>${dataBR(d.data)}, ${diaSemana(d.data)}. RDO ${String(d.numero).padStart(3, '0')}<br>${etiquetas(d)}</a>`).join('') ||
       `<h2>Nenhum diário ainda</h2><p>${obras.length ? 'Toque em Novo diário para registrar o dia de hoje.' : 'Cadastre a primeira obra. Depois é só criar um diário por dia.'}</p>`) +
-    (GH.pronto() ? '<a class="b l" href="#/buscar">Buscar diários no GitHub</a>' : '<p class="leve">A transmissão para o GitHub ainda não foi configurada. Toque em Ajustes.</p>');
+    (ds.length ? '<a class="b l" href="#/mes">Presença do mês em Excel</a>' : '') + (GH.pronto() ? '<a class="b l" href="#/buscar">Buscar diários no GitHub</a>' : '<p class="leve">A transmissão para o GitHub ainda não foi configurada. Toque em Ajustes.</p>');
   $('#rodape').innerHTML = `<div><button class="b p" data-a="novo">${obras.length ? 'Novo diário' : 'Cadastrar obra'}</button></div>`;
   const f = $('#filtro'); if (f) f.onchange = () => { sessionStorage.setItem('filtro', f.value); rota(); };
 }
@@ -92,6 +95,7 @@ async function telaObras() {
   $('#rodape').innerHTML = '<div><a class="b p" href="#/obra/nova">Cadastrar obra</a></div>';
 }
 async function telaObra(id) {
+  if (!await exigirSenha()) return ir('#/obras');
   const h = location.hash;
   const o = (id !== 'nova' && await DB.ler('obras', id)) || { nome: '', contratante: '', endereco: '', supervisor: '', engenheiro: '', crea: '' };
   if (location.hash !== h) return;
@@ -105,17 +109,29 @@ async function telaObra(id) {
     o.id ||= await novoId('obras', o.nome); o.ativo = true; o.alterado = Date.now(); await DB.gravar('obras', o); ir('#/obras'); sincFundo('#/obras'); };
   const t = $('#tirar'); if (t) t.onclick = async () => { if (confirm('Tirar esta obra da lista? Os diários dela continuam guardados.')) { o.ativo = false; o.alterado = Date.now(); await DB.gravar('obras', o); ir('#/obras'); sincFundo('#/obras'); } };
 }
-function telaAjustes() {
+async function telaAjustes() {
+  const h = location.hash, sup = !temSenha() || liberado();
+  if (!sup) {
+    topo('Ajustes', '#/'); const c = GH.cfg();
+    $('#tela').innerHTML = `<h2>Situação</h2><div class="cartao"><b>${GH.pronto() ? (localStorage.getItem('diariollk.expirou') ? 'Acesso ao GitHub expirado' : 'Ligado ao GitHub') : 'Sem acesso ao GitHub'}</b>${GH.pronto() ? (localStorage.getItem('diariollk.expirou') ? 'Peça um novo link de acesso ao supervisor.' : `Usuário: ${esc(c.nome || 'sem nome')}`) : 'Peça o link de acesso ao supervisor e abra no Chrome deste celular.'}</div>
+    <h2>Backup em arquivo</h2><p class="leve">Guarda obras, equipe, diários, fotos e assinaturas deste aparelho.</p><button class="b l" id="bk">Salvar backup</button>`;
+    $('#bk').onclick = fazerBackup;
+    $('#rodape').innerHTML = '<div><button class="b p" id="ent">Entrar como supervisor</button></div>';
+    $('#ent').onclick = async () => { if (await exigirSenha() && location.hash === h) telaAjustes(); };
+    return;
+  }
   const c = GH.cfg(); if (!c.dono && location.hostname.endsWith('.github.io')) c.dono = location.hostname.split('.')[0];
   topo('Ajustes', '#/');
   $('#tela').innerHTML = `<form id="f"><label>Seu nome (sai em quem marcou a presença)<input name="nome" value="${esc(c.nome)}" autocomplete="off"></label><h2>Transmissão para o GitHub</h2>
   <label>Usuário do GitHub<input name="dono" value="${esc(c.dono)}" required autocapitalize="none" autocomplete="off"></label>
   <label>Repositório privado dos dados<input name="repo" value="${esc(c.repo)}" required autocapitalize="none" autocomplete="off"></label>
   <label>Chave de acesso (token)<input name="token" type="password" placeholder="${c.token ? 'Já cadastrada. Preencha só para trocar' : 'github_pat_...'}" autocomplete="off"></label></form>
-  <p class="leve">A chave fica guardada só neste celular. Use uma chave limitada a este repositório, e não a senha da sua conta.</p>
+  <p class="leve">A chave fica guardada só neste aparelho. Use uma chave limitada a este repositório, e não a senha da sua conta.</p>
   <p id="res" role="status"></p>${c.token ? '<button class="b x l" id="sair">Apagar a chave deste celular</button>' : ''}
-  <h2>Backup em arquivo</h2><p class="leve">Guarda obras, equipe, presenças, diários, fotos e assinaturas deste celular.</p><button class="b l" id="bk">Salvar backup</button><button class="b l" id="cg">Gerar carga inicial do app</button><label class="b l">Restaurar backup<input class="oculto" type="file" accept=".json,application/json" id="rs"></label>`;
-  $('#bk').onclick = fazerBackup; $('#cg').onclick = gerarCarga; $('#rs').onchange = e => { const a = e.target.files[0]; e.target.value = ''; if (a) restaurarBackup(a); };
+  <h2>Senha do supervisor</h2><p class="leve">${temSenha() ? 'Pedida para alterar obras, equipe e estes ajustes. Vale em todos os celulares.' : '<b>Ainda não criada.</b> Sem ela, qualquer pessoa altera obras, equipe e ajustes.'}</p><button class="b l ${temSenha() ? '' : 'p'}" id="ds">${temSenha() ? 'Trocar senha' : 'Criar senha do supervisor'}</button>
+  ${c.token ? '<h2>Acesso dos celulares</h2><p class="leve">Gere um link para cada pessoa: ao abrir, o app já fica ligado ao GitHub.</p><a class="b l" href="#/link">Gerar link de acesso</a>' : ''}
+  <h2>Backup em arquivo</h2><p class="leve">Guarda obras, equipe, presenças, diários, fotos e assinaturas deste aparelho.</p><button class="b l" id="bk">Salvar backup</button><button class="b l" id="cg">Gerar carga inicial do app</button><label class="b l">Restaurar backup<input class="oculto" type="file" accept=".json,application/json" id="rs"></label>`;
+  $('#ds').onclick = definirSenha; $('#bk').onclick = fazerBackup; $('#cg').onclick = gerarCarga; $('#rs').onchange = e => { const a = e.target.files[0]; e.target.value = ''; if (a) restaurarBackup(a); };
   $('#rodape').innerHTML = '<div><button class="b p" form="f">Salvar e testar</button></div>';
   $('#f').onsubmit = async e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
@@ -149,17 +165,18 @@ async function baixarDiario(pasta, bt) {
 
 /* ---------- etapas do diário ---------- */
 const itens = (lista, nome, corpo, vazio, add) => D[lista].map((x, i) => `<div class="cartao"><div class="topoitem"><strong>${nome} ${i + 1}</strong><button class="rem" data-a="rem" data-l="${lista}" data-i="${i}">Remover</button></div>${corpo(x, i)}</div>`).join('') + (D[lista].length ? '' : `<p class="leve">${vazio}</p>`) + `<button class="b l" data-a="add" data-l="${lista}">${add}</button>`;
-function avisoEf() { return (D.presentes?.length && !D.efetivoManual ? `<div class="trava"><b>Vem da presença do dia.</b> ${D.presentes.filter(p => p.st !== 'F').length} na obra. Atualiza sozinho até a primeira assinatura.</div>`
-    : D.efetivoManual ? `<div class="cartao"><b>Efetivo digitado à mão</b>A presença do dia não está sendo usada.<button class="b l" data-a="puxar">Voltar a usar a presença</button></div>`
-    : `<div class="cartao"><b>Sem presença marcada nesta data</b>Marque a presença e o efetivo se preenche sozinho, com os nomes.<button class="b p l" data-a="marcarobra">Marcar presença desta obra</button><button class="b l" data-a="puxar">Já marquei, buscar</button></div>`); }
+let CTX = { p: null };
+function resumoEf() {
+  const ef = D.efetivo.filter(e => +e.p || +e.x);
+  return ef.length ? `<div class="cartao">${ef.map(e => `<div class="topoitem"><span>${esc(e.f)}</span><span>${+e.p || 0} presentes${+e.x ? `, ${e.x} ${+e.x === 1 ? 'falta' : 'faltas'}` : ''}</span></div>`).join('')}</div><div class="total"><span>Total na obra</span><span id="tot">${totalEq()}</span></div>` : '<p class="leve">Marque a presença acima e o efetivo se monta sozinho.</p>';
+}
 const ETAPAS = {
   dados: () => `<div class="col">${inp('data', 'Data', D.data, 'type="date" required')}${inp('numero', 'RDO nº', D.numero, 'type="number" inputmode="numeric" min="1"')}</div>
     ${inp('obra.nome', 'Obra', D.obra.nome)}${inp('obra.contratante', 'Contratante', D.obra.contratante)}${inp('obra.endereco', 'Endereço da obra', D.obra.endereco)}${inp('responsavel', 'Responsável pelo preenchimento', D.responsavel)}
     <div class="col col3">${inp('inicio', 'Início', D.inicio, 'type="time"')}${inp('intervalo', 'Intervalo', D.intervalo)}${inp('termino', 'Término', D.termino, 'type="time"')}</div>
     <h2>Tempo</h2>${PERIODOS.map(([k, n]) => `<div class="cartao"><strong>${n}</strong>${radios(`clima.${k}.t`, D.clima[k].t, CLIMA, n)}<div class="op"><label class="par"><input type="checkbox" data-p="clima.${k}.parado" ${D.clima[k].parado ? 'checked' : ''}><span>Trabalho parado</span></label></div></div>`).join('')}`,
-  equipe: () => `<div id="avEf">${avisoEf()}</div><div class="eq cab"><span>Função</span><span>Presentes</span><span>Faltas</span><span></span></div>` + D.efetivo.map((e, i) => `<div class="eq"><input data-p="efetivo.${i}.f" value="${esc(e.f)}" aria-label="Função"><div class="ct"><button data-a="menos" data-i="${i}" aria-label="Menos um ${esc(e.f)}">-</button><input data-p="efetivo.${i}.p" value="${esc(e.p)}" type="number" inputmode="numeric" min="0" aria-label="Presentes"><button data-a="mais" data-i="${i}" aria-label="Mais um ${esc(e.f)}">+</button></div><input data-p="efetivo.${i}.x" value="${esc(e.x)}" type="number" inputmode="numeric" min="0" aria-label="Faltas"><button class="rem" data-a="rem" data-l="efetivo" data-i="${i}" aria-label="Remover ${esc(e.f)}">&times;</button></div>`).join('') +
-    `<div class="total"><span>Total de presentes</span><span id="tot">${totalEq()}</span></div><button class="b l" data-a="add" data-l="efetivo">Adicionar função</button><p class="leve">Função com zero presentes e zero faltas não aparece no relatório.</p>` +
-    (D.presentes?.length ? `<h2>Relação de presentes</h2>${D.presentes.map(p => `<div class="cartao"><b>${esc(p.nome)}</b>${esc(p.funcao)}. <span class="et ${p.st === 'F' ? 'al' : 'ok'}">${SIT[p.st]}</span>${p.obs ? `<br><span class="leve">${esc(p.obs)}</span>` : ''}</div>`).join('')}` : ''),
+  equipe: () => (travado(D) ? (D.presentes?.length ? `<h2>Relação de presentes</h2>${D.presentes.map(p => `<div class="cartao"><b>${esc(p.nome)}</b>${esc(p.funcao)}. <span class="et ${p.st === 'F' ? 'al' : 'ok'}">${SIT[p.st]}</span>${p.obs ? `<br><span class="leve">${esc(p.obs)}</span>` : ''}</div>`).join('')}` : '<p>Nenhuma presença registrada neste diário.</p>')
+    : `<p class="leve">Marque quem trabalhou na obra neste dia. O efetivo e a relação de presentes do diário se montam sozinhos.</p>${htmlPresenca(CTX)}`) + `<h2>Efetivo do dia</h2><div id="efres">${resumoEf()}</div>`,
   servicos: () => itens('servicos', 'Serviço', (s, i) => area(`servicos.${i}.desc`, 'O que foi feito', s.desc) + inp(`servicos.${i}.local`, 'Local ou pavimento', s.local) + `<div class="col">${inp(`servicos.${i}.qtd`, 'Quantidade', s.qtd, 'placeholder="Ex.: 35 m²"')}${sel(`servicos.${i}.sit`, 'Situação', s.sit, ['Em andamento', 'Concluído', 'Iniciado', 'Paralisado'])}</div>`, 'Nenhum serviço registrado.', 'Adicionar serviço') +
     `<h2>Ocorrências</h2>${area('ocorrencias', 'Ocorrências, paralisações e pendências', D.ocorrencias)}${area('programacao', 'Programação para o próximo dia', D.programacao)}`,
   recursos: () => `<h2>Materiais recebidos</h2>` + itens('materiais', 'Material', (m, i) => inp(`materiais.${i}.desc`, 'Material', m.desc) + `<div class="col">${inp(`materiais.${i}.qtd`, 'Quantidade', m.qtd)}${inp(`materiais.${i}.nf`, 'Nota fiscal', m.nf)}</div>` + inp(`materiais.${i}.forn`, 'Fornecedor', m.forn), 'Nenhum material recebido.', 'Adicionar material') +
@@ -177,7 +194,7 @@ async function telaDiario(id, passo) {
   const h = location.hash;
   if (D?.id !== id) { if (tSalvar) await salvar(); await salvando.catch(() => { }); const x = await DB.ler('diarios', id); if (location.hash !== h) return; D = x; }
   if (D && await casarPresenca(D)) { mudou(); if (location.hash !== h) return; }
-  if (D && passo === 'equipe' && !travado(D) && !D.efetivoManual && GH.pronto() && navigator.onLine) casarPresenca(D, true).then(m => { if (m && location.hash === h) { mudou(); redesenhar(); } });
+  if (D && passo === 'equipe') { CTX = await dadosPresenca(D); if (location.hash !== h) return; if (!travado(D) && GH.pronto() && navigator.onLine) casarPresenca(D, true).then(async m => { if (m && location.hash === h && !/INPUT/.test(document.activeElement?.tagName)) { mudou(); redesenhar(); avisar('Atualizado com o que outro celular marcou.'); } }); }
   if (!D) { avisar('Diário não encontrado.'); return ir('#/'); }
   const i = Math.max(0, PASSOS.findIndex(p => p[0] === passo)); passo = PASSOS[i][0]; const tr = travado(D);
   topo(`${dataBR(D.data)} ${D.obra.nome}`, '#/');
@@ -185,13 +202,15 @@ async function telaDiario(id, passo) {
   $('.passos [aria-current]').scrollIntoView({ inline: 'center', block: 'nearest' });
   $('#tela').innerHTML = (tr ? `<div class="trava">Diário assinado e travado. <button class="rem" data-a="reabrir">Reabrir e apagar assinaturas</button></div>` : '') + (passo === 'fim' ? ETAPAS.fim() : `<fieldset ${tr ? 'disabled' : ''}>${ETAPAS[passo]()}</fieldset>`);
   $('#rodape').innerHTML = `<div>${i ? `<a class="b" data-r href="#/d/${id}/${PASSOS[i - 1][0]}">Anterior</a>` : ''}${i < PASSOS.length - 1 ? `<a class="b p" data-r href="#/d/${id}/${PASSOS[i + 1][0]}">Próximo</a>` : '<a class="b p" href="#/">Concluir</a>'}</div>`;
+  if (passo === 'equipe' && CTX.p) { mostrarContas(CTX.p); ligarBusca(); }
   if (passo === 'fotos') for (const im of document.querySelectorAll('[data-img]')) DB.ler('fotos', im.dataset.img).then(f => { if (f) im.src = f.src; });
 }
 async function rota() {
+  if (location.hash.startsWith('#acesso=')) { if (lerLinkAcesso()) { avisar('Acesso configurado. Agora instale: três pontinhos do Chrome > Instalar app.', 9000); sincFundo('#/'); } return rota(); }
   const [, a, b, c] = location.hash.split('/');
   if (a !== 'd' && D) { if (tSalvar) await salvar().catch(() => { }); await salvando.catch(() => { }); D = null; }
   const j = $('#janela'); if (j.open) j.close();
-  await ({ d: () => telaDiario(b, c), diarios: telaInicio, presencas: telaPresencas, presenca: () => telaPresenca(decodeURIComponent(b)), colaboradores: telaColaboradores, colab: () => telaColab(b), importar: telaImportar, mes: telaMes, obras: telaObras, obra: () => telaObra(b), ajustes: telaAjustes, buscar: telaBuscar }[a] || telaInicio)();
+  await ({ d: () => telaDiario(b, c), diarios: telaInicio, colaboradores: telaColaboradores, colab: () => telaColab(b), importar: telaImportar, mes: telaMes, obras: telaObras, obra: () => telaObra(b), ajustes: telaAjustes, link: telaLink, buscar: telaBuscar }[a] || telaInicio)();
   scrollTo(0, 0);
 }
 addEventListener('hashchange', rota);
@@ -220,6 +239,7 @@ async function assinar(k) {
   const d = D;
   if (!travado(d) && await casarPresenca(d, true)) { mudou(); await salvar(); }
   if (!d.obra.nome.trim() || !d.data) return avisar('Preencha a obra e a data antes de assinar.');
+  if (!d.presentes?.some(p => p.st !== 'F')) return avisar('Marque a presença da equipe (etapa Equipe) antes de assinar.', 6000);
   if (!d.servicos.some(s => s.desc.trim()) && !d.ocorrencias.trim()) return avisar('Registre um serviço ou uma ocorrência antes de assinar.');
   const o = await DB.ler('obras', d.obraId) || {}, eng = k === 'eng', j = $('#janela');
   j.innerHTML = `<h2>${eng ? 'Engenheiro da obra' : 'Supervisor'}</h2><label>Nome completo<input id="an" value="${esc(eng ? o.engenheiro : d.responsavel || o.supervisor)}" autocomplete="off"></label><label>${eng ? 'CREA (opcional)' : 'Cargo'}<input id="ar" value="${esc(eng ? o.crea : 'Supervisor')}" autocomplete="off"></label>
@@ -296,8 +316,9 @@ addEventListener('online', fila);
 /* ---------- toques e digitação ---------- */
 $('#tela').addEventListener('input', e => {
   const p = e.target.dataset.p; if (!p || !D || travado(D)) return;
-  definir(D, p, e.target.type === 'checkbox' ? e.target.checked : e.target.value); if (p.startsWith('efetivo.')) manual(); mudou();
-  if (p.startsWith('efetivo.')) $('#tot').textContent = totalEq();
+  const antes = D.data;
+  definir(D, p, e.target.type === 'checkbox' ? e.target.checked : e.target.value); mudou();
+  if (p === 'data' && /^\d{4}-\d{2}-\d{2}$/.test(D.data)) { const d = D; moverPresenca(d.obraId, d.obra.nome, antes, d.data).then(() => casarPresenca(d)).then(m => { if (m && D === d) mudou(); }); }
 });
 $('#tela').addEventListener('change', e => { if ('foto' in e.target.dataset && e.target.files.length) { receberFotos([...e.target.files]); e.target.value = ''; } });
 const NOVO = { efetivo: () => ({ f: '', p: 0, x: 0 }), servicos: () => ({ local: '', desc: '', qtd: '', sit: 'Em andamento' }), materiais: () => ({ desc: '', qtd: '', forn: '', nf: '' }), equipamentos: () => ({ nome: '', qtd: '', sit: 'Em uso' }) };
@@ -307,9 +328,8 @@ const ACOES = {
     const j = $('#janela'); j.innerHTML = `<h2>Qual obra?</h2>${os.map((o, i) => `<button class="cartao" data-i="${i}"><b>${esc(o.nome)}</b>${esc(o.contratante)}</button>`).join('')}<button class="b l" data-i="-1">Cancelar</button>`; j.onclose = null; j.showModal();
     j.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { j.close(); if (+b.dataset.i >= 0) novoDiario(os[b.dataset.i]); });
   },
-  add(b) { if (b.dataset.l === 'efetivo') manual(); D[b.dataset.l].push(NOVO[b.dataset.l]()); mudou(); redesenhar(); },
-  rem(b) { const l = D[b.dataset.l], x = l[b.dataset.i]; if ((x.desc || x.nome || +x.p) && !confirm('Remover este item?')) return; l.splice(b.dataset.i, 1); if (b.dataset.l === 'efetivo') manual(); mudou(); redesenhar(); },
-  mais(b) { contar(b, 1); }, menos(b) { contar(b, -1); },
+  add(b) { D[b.dataset.l].push(NOVO[b.dataset.l]()); mudou(); redesenhar(); },
+  rem(b) { const l = D[b.dataset.l], x = l[b.dataset.i]; if ((x.desc || x.nome || +x.p) && !confirm('Remover este item?')) return; l.splice(b.dataset.i, 1); mudou(); redesenhar(); },
   async remfoto(b) { if (!confirm('Remover esta foto?')) return; const [f] = D.fotos.splice(b.dataset.i, 1); mudou(); await salvar(); await DB.apagar('fotos', f.id); redesenhar(); },
   async reabrir() { if (!confirm('Reabrir apaga as duas assinaturas. Será preciso assinar de novo. Continuar?')) return; D.ass = { sup: null, eng: null }; mudou(); await salvar(); redesenhar(); },
   assinar: b => assinar(b.dataset.v), pdf: abrirPDF,
@@ -321,8 +341,6 @@ const ACOES = {
   },
   baixar: b => baixarDiario(b.dataset.v, b), ...ACOES_PRESENCA
 };
-const manual = () => { if (D.efetivoManual) return; D.efetivoManual = true; const a = $('#avEf'); if (a) a.innerHTML = avisoEf(); };
-const contar = (b, n) => { manual(); const e = D.efetivo[b.dataset.i]; e.p = Math.max(0, (+e.p || 0) + n); b.parentNode.querySelector('input').value = e.p; $('#tot').textContent = totalEq(); mudou(); };
 const redesenhar = () => telaDiario(D.id, location.hash.split('/')[3]);
 document.addEventListener('click', e => {
   const r = e.target.closest('a[data-r]'); if (r) { e.preventDefault(); location.replace(r.getAttribute('href')); return; } // etapas não enchem o botão Voltar
@@ -331,4 +349,6 @@ document.addEventListener('click', e => {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 navigator.storage?.persist?.();
+const veioLink = lerLinkAcesso();
+if (veioLink) setTimeout(() => avisar('Acesso configurado. Agora instale: três pontinhos do Chrome > Instalar app.', 9000), 300);
 rota().then(async () => { if (await aplicarCarga()) { avisar('Obras e equipe carregadas.'); if (!/^#\/(d|obra|colab|presenca|importar)\//.test(location.hash + '/')) rota(); } }).then(fila);

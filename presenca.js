@@ -11,7 +11,7 @@ const iguais=(a,b,c='alterado')=>{const k=Object.keys(a);return k.length===Objec
 let sinc=null,sincDeNovo=false;
 async function exigirPrivado(){if(!(await GH.repo()).private)throw new Error('O repositório de dados está público. Troque para privado no GitHub.')}
 async function rodarSinc(){
-  await exigirPrivado();let mudou=false;
+  await exigirPrivado();let mudou=await sincSenha();
   for(const l of ['colaboradores','obras']){
     const cam=`cadastro/${l}.json`,mapa=await GH.mesclar(cam,async rem=>{const loc=Object.fromEntries((await DB.todos(l)).map(x=>[x.id,x])),m=juntar(loc,rem?.itens||{});return{dados:{v:1,itens:m},mudou:!iguais(m,rem?.itens||{})}},`Cadastro de ${l}`);
     for(const x of Object.values(mapa.itens)){const a=await DB.ler(l,x.id);if(!a||(x.alterado||0)>(a.alterado||0)){await DB.gravar(l,x);mudou=true}}
@@ -31,9 +31,11 @@ async function telaColaboradores(){
   const cart=c=>`<a class="cartao" data-busca="${esc(semAcento(c.nome+' '+c.funcao))}" href="#/colab/${esc(c.id)}"><b>${esc(c.nome)}</b>${esc(c.funcao||'Sem função')}</a>`;
   $('#tela').innerHTML=(at.length?`<label>Procurar<input id="busca" type="search" placeholder="Nome ou função"></label><p class="leve">${at.length} ativos</p>${at.map(cart).join('')}`:'<h2>Nenhum colaborador</h2><p>Cadastre um por um ou cole a lista inteira do Excel.</p>')+`<a class="b l" href="#/importar">Colar lista do Excel</a>`+(in_.length?`<details><summary>Desligados (${in_.length})</summary>${in_.map(cart).join('')}</details>`:'')+(GH.pronto()?'':'<p class="leve">Sem o GitHub configurado em Ajustes, a lista fica só neste celular.</p>');
   $('#rodape').innerHTML='<div><a class="b p" href="#/colab/novo">Cadastrar colaborador</a></div>';ligarBusca();
+  if(temSenha())$('#tela').insertAdjacentHTML('afterbegin','<p class="leve">Para cadastrar ou alterar, é preciso a senha do supervisor.</p>');
 }
 function ligarBusca(){const b=$('#busca');if(b)b.oninput=()=>{const t=semAcento(b.value);document.querySelectorAll('[data-busca]').forEach(e=>e.hidden=!e.dataset.busca.includes(t))}}
 async function telaColab(id){
+  if(!await exigirSenha())return history.length>1?history.back():ir('#/colaboradores');
   const h=location.hash,novo=id==='novo',c=(!novo&&await DB.ler('colaboradores',id))||{nome:'',funcao:'',ativo:true},volta=sessionStorage.getItem('voltaColab')||'#/colaboradores';
   if(location.hash!==h)return;topo(novo?'Novo colaborador':'Editar colaborador',volta);const des=c.ativo===false;
   $('#tela').innerHTML=`<form id="f"><label>Nome completo<input name="nome" value="${esc(c.nome)}" required autocomplete="off" autocapitalize="words"></label><label>Função<input name="funcao" value="${esc(c.funcao)}" list="fs" required autocomplete="off"></label><datalist id="fs">${FUNCOES.map(f=>`<option value="${f}">`).join('')}</datalist></form>${novo?'':`<p class="leve">${des?'Este colaborador está desligado e não aparece na presença.':'Desligar tira da lista de presença, mas mantém o histórico.'}</p><button class="b l ${des?'':'x'}" id="lig">${des?'Reativar':'Desligar colaborador'}</button>`}`;
@@ -44,7 +46,8 @@ async function telaColab(id){
     if(novo)c.id=await novoId('colaboradores',nome);c.nome=nome;c.funcao=f.funcao.trim();await fim()};
   const l=$('#lig');if(l)l.onclick=async()=>{if(des||confirm(`Desligar ${c.nome}?`)){c.ativo=des;await fim()}};
 }
-function telaImportar(){
+async function telaImportar(){
+  if(!await exigirSenha())return ir('#/colaboradores');
   topo('Colar lista do Excel','#/colaboradores');
   $('#tela').innerHTML=`<p>No Excel, copie duas colunas lado a lado: <b>nome</b> e <b>função</b>. Cole abaixo.</p><label>Lista<textarea id="li" style="min-height:240px" placeholder="João da Silva; Pedreiro"></textarea></label><p id="res" role="status" class="leve">Quem já estiver cadastrado só tem a função atualizada.</p>`;
   $('#rodape').innerHTML='<div><button class="b p" id="imp">Importar lista</button></div>';
@@ -63,13 +66,9 @@ const camPres=p=>`presencas/${p.data.slice(0,7)}/${p.data}_${p.obraId}.json`;
 const contas=p=>Object.values(p.itens).reduce((r,i)=>(i.st&&r[i.st]++,r),{P:0,M:0,F:0});
 const ultimo=itens=>Math.max(0,...Object.values(itens).map(i=>i.em||0));
 const etPres=p=>p.sync&&p.sync.ate>=ultimo(p.itens)?'<span class="et ok">Transmitida</span>':p.fila?'<span class="et al">Aguardando internet</span>':p.sync?'<span class="et al">Alterada depois de transmitir</span>':'<span class="et al">Só neste celular</span>';
-async function telaPresencas(){
-  const h=location.hash;abas('presencas');const ps=(await DB.todos('presencas')).sort((a,b)=>b.data.localeCompare(a.data)||a.obra.localeCompare(b.obra));if(location.hash!==h)return;
-  $('#tela').innerHTML=(ps.slice(0,90).map(p=>{const c=contas(p);return`<a class="cartao" href="#/presenca/${esc(p.id)}"><b>${esc(p.obra)}</b>${dataBR(p.data)}, ${diaSemana(p.data)}<br>${c.P+c.M} na obra${c.M?` (${c.M} meio dia)`:''}, ${c.F} ${c.F===1?'falta':'faltas'}<br>${etPres(p)}</a>`}).join('')||'<h2>Nenhuma presença marcada</h2><p>Toque em Marcar presença, escolha a obra e toque em cada colaborador.</p>')+'<a class="b l" href="#/mes">Relatório do mês em Excel</a>';
-  $('#rodape').innerHTML='<div><button class="b p" data-a="marcar">Marcar presença</button></div>';
-}
-async function abrirPresenca(obra,data){
-  const id=`${data}_${obra.id}`;if(!await DB.ler('presencas',id))await DB.gravar('presencas',{v:1,id,obraId:obra.id,obra:obra.nome,data,itens:{},sync:null,fila:false});ir('#/presenca/'+id);
+// A presença é marcada dentro do diário: um registro por obra e dia.
+async function garantirPres(obraId,obra,data){
+  const id=`${data}_${obraId}`;if(!await DB.ler('presencas',id))await DB.gravar('presencas',{v:1,id,obraId,obra,data,itens:{},sync:null,fila:false});return id;
 }
 let gravPres=Promise.resolve();
 // Toda mudança relê o registro antes de gravar, para não atropelar a sincronização.
@@ -78,35 +77,35 @@ async function buscarPres(p){ // traz o que outro celular marcou na mesma obra e
   const r=await GH.lerJSON(camPres(p));if(!r)return false;let m=false;
   await alterarPres(p.id,l=>{const j=juntar(l.itens,r.dados.itens,'em');m=!iguais(j,l.itens,'em');const tudo=iguais(j,r.dados.itens,'em');l.itens=j;if(tudo)l.sync={ate:ultimo(j),em:Date.now()}});return m;
 }
-async function telaPresenca(id,semBusca){
-  const h=location.hash,p=await DB.ler('presencas',id);if(location.hash!==h)return;if(!p){avisar('Presença não encontrada.');return ir('#/presencas')}
-  const ant=(await DB.todos('presencas')).filter(x=>x.obraId===p.obraId&&x.data<p.data).sort((a,b)=>b.data.localeCompare(a.data)).find(x=>Object.values(x.itens).some(i=>i.st));
-  const outras=(await DB.todos('presencas')).filter(x=>x.data===p.data&&x.id!==p.id),cs=await DB.todos('colaboradores'),lista=cs.filter(c=>c.ativo!==false||p.itens[c.id]?.st);
+// Monta os dados da lista de presença do diário aberto.
+async function dadosPresenca(d){
+  const id=travado(d)?null:await garantirPres(d.obraId,d.obra.nome,d.data),p=id?await DB.ler('presencas',id):null,todas=await DB.todos('presencas');
+  if(!p)return{p:null};
+  const ant=todas.filter(x=>x.obraId===p.obraId&&x.data<p.data).sort((a,b)=>b.data.localeCompare(a.data)).find(x=>Object.values(x.itens).some(i=>i.st));
+  const outras=todas.filter(x=>x.data===p.data&&x.id!==p.id),cs=await DB.todos('colaboradores'),lista=cs.filter(c=>c.ativo!==false||p.itens[c.id]?.st);
   for(const k in p.itens)if(p.itens[k].st&&!cs.some(c=>c.id===k))lista.push({id:k,nome:p.itens[k].nome,funcao:p.itens[k].funcao});
   lista.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  const eq=lista.filter(c=>ant?.itens[c.id]?.st||p.itens[c.id]?.st),re=lista.filter(c=>!eq.includes(c));
+  const eq=lista.filter(c=>ant?.itens[c.id]?.st||p.itens[c.id]?.st);return{p,eq,re:lista.filter(c=>!eq.includes(c)),outras};
+}
+function htmlPresenca({p,eq,re,outras}){
+  if(!p)return'';
   const linha=c=>{const i=p.itens[c.id]||{},o=outras.filter(x=>/[PM]/.test(x.itens[c.id]?.st||' ')).map(x=>x.obra);
     return`<div class="cartao pr" data-busca="${esc(semAcento(c.nome+' '+c.funcao))}"><div><b>${esc(c.nome)}</b>${esc(c.funcao||'Sem função')}${o.length?`<br><span class="et al">Também em ${esc(o.join(', '))}</span>`:''}</div><div class="op" role="group" aria-label="Situação de ${esc(c.nome)}">${Object.entries(SIT).map(([k,n])=>`<button class="st ${k}" data-a="st" data-v="${k}" data-c="${esc(c.id)}" aria-pressed="${i.st===k}">${n}</button>`).join('')}</div><label ${i.st==='F'||i.st==='M'?'':'hidden'}>Observação (opcional)<input data-obs="${esc(c.id)}" value="${esc(i.obs)}"></label></div>`};
-  if(location.hash!==h)return;topo(`${dataBR(p.data)} ${p.obra}`,'#/presencas');
-  $('#tela').innerHTML=`<div class="total" id="cont"></div><p>${etPres(p)}</p>${lista.length?`<label>Procurar<input id="busca" type="search" placeholder="Nome ou função"></label>`:'<p>Cadastre os colaboradores para marcar a presença.</p>'}
+  return`<div class="total" id="cont"></div>${eq.length+re.length?`<label>Procurar<input id="busca" type="search" placeholder="Nome ou função"></label>`:'<p>Nenhum colaborador cadastrado. Cadastre na aba Equipe ou no botão abaixo.</p>'}
   ${eq.length?`<h2>Equipe desta obra</h2>${eq.some(c=>!p.itens[c.id]?.st)?'<button class="b l" style="margin:0 0 10px" data-a="todos">Marcar os que faltam como presentes</button>':''}${eq.map(linha).join('')}`:''}
-  ${re.length?`<h2>${eq.length?'Outros colaboradores':'Colaboradores'}</h2><p class="leve">Marque só quem é desta obra hoje. Quem ficar sem marcação não entra.</p>${re.map(linha).join('')}`:''}<button class="b l" data-a="novocolab">Cadastrar colaborador</button>`;
-  $('#tela').dataset.eq=JSON.stringify(eq.map(c=>c.id));mostrarContas(p);ligarBusca();
-  $('#rodape').innerHTML='<div><button class="b p" data-a="transpres">Transmitir presença</button></div>';
-  if(!semBusca&&GH.pronto()&&navigator.onLine){buscarPres(p).then(m=>{if(m&&location.hash===h&&!/INPUT/.test(document.activeElement?.tagName)){telaPresenca(id,true);avisar('Atualizado com o que outro celular marcou.')}}).catch(()=>{})}
+  ${re.length?`<h2>${eq.length?'Outros colaboradores':'Colaboradores'}</h2><p class="leve">Marque só quem trabalhou nesta obra no dia. Quem ficar sem marcação não entra.</p>${re.map(linha).join('')}`:''}<button class="b l" data-a="novocolab">Cadastrar colaborador</button>`;
 }
 function mostrarContas(p){const c=contas(p);$('#cont').innerHTML=`<span>Presentes ${c.P}</span><span>Meio dia ${c.M}</span><span>Faltas ${c.F}</span>`}
-const presAtual=()=>decodeURIComponent(location.hash.split('/')[2]||'');
+const presId=()=>D?`${D.data}_${D.obraId}`:'';
 const marcarItem=(p,c,st)=>{p.itens[c.id]={nome:c.nome,funcao:c.funcao||'',st,obs:st==='F'||st==='M'?p.itens[c.id]?.obs||'':'',por:GH.cfg().nome||'',em:Math.max(Date.now(),(p.itens[c.id]?.em||0)+1)}};
 async function transmitirPres(id,silencioso){
   if(!GH.pronto())return avisar('Configure o GitHub em Ajustes primeiro.');
-  const p=await DB.ler('presencas',id);if(!p)return;if(!Object.values(p.itens).some(i=>i.st)&&!p.sync)return avisar('Marque pelo menos um colaborador.');
+  const p=await DB.ler('presencas',id);if(!p)return;if(!Object.values(p.itens).some(i=>i.st)&&!p.sync)return;
   try{
     if(!silencioso)avisar('Transmitindo presença...',60000);await exigirPrivado();
     const f=await GH.mesclar(camPres(p),async r=>{const l=await DB.ler('presencas',id),itens=juntar(l.itens,r?.itens||{},'em');return{dados:{v:1,id,obraId:l.obraId,obra:l.obra,data:l.data,itens},mudou:!iguais(itens,r?.itens||{},'em')}},`Presença ${dataBR(p.data)} ${p.obra}`);
     await alterarPres(id,l=>{l.itens=juntar(l.itens,f.itens,'em');l.sync={ate:ultimo(f.itens),em:Date.now()};l.fila=false});avisar('Presença transmitida para o GitHub.');sincFundo('');
   }catch(e){if(e.rede){await alterarPres(id,l=>{l.fila=true});avisar('Sem internet. A presença está salva e será transmitida quando a conexão voltar, com o app aberto.',7000)}else avisar(e.message,8000)}
-  if(presAtual()===id&&location.hash.startsWith('#/presenca/')&&!/INPUT/.test(document.activeElement?.tagName))telaPresenca(id,true);else if(location.hash==='#/presencas')telaPresencas();
 }
 // Traz do GitHub a presença que outro celular marcou para a obra e o dia.
 async function trazerPres(obraId,data){
@@ -121,10 +120,17 @@ async function presentesDoDia(obraId,data){
 }
 // Enquanto o diário não for assinado, o efetivo e a relação de presentes acompanham a presença.
 async function casarPresenca(d,buscar){
-  if(travado(d)||d.efetivoManual)return false;if(buscar)await trazerPres(d.obraId,d.data);
-  const n=await presentesDoDia(d.obraId,d.data);if(!n)return false;
-  const ef=await efetivoDaPresenca(d.obraId,d.data);if(JSON.stringify(n)===JSON.stringify(d.presentes)&&JSON.stringify(ef)===JSON.stringify(d.efetivo))return false;
+  if(travado(d))return false;if(buscar)await trazerPres(d.obraId,d.data);
+  const n=await presentesDoDia(d.obraId,d.data)||[],ef=await efetivoDaPresenca(d.obraId,d.data)||[];if(JSON.stringify(n)===JSON.stringify(d.presentes)&&JSON.stringify(ef)===JSON.stringify(d.efetivo))return false;
   d.presentes=n;d.efetivo=ef;return true;
+}
+// Mudou a data do diário: a presença vai junto. Na data antiga as marcações viram "sem marcação",
+// para a correção chegar também ao GitHub e aos outros celulares.
+async function moverPresenca(obraId,obra,de,para){
+  if(de===para||!de||!para)return;const v=await DB.ler('presencas',`${de}_${obraId}`);if(!v||!Object.values(v.itens).some(i=>i.st))return;
+  const n=await garantirPres(obraId,obra,para);
+  await alterarPres(n,p=>{for(const[k,i]of Object.entries(v.itens))if(i.st&&!p.itens[k]?.st)p.itens[k]={...i,em:Date.now()}});
+  await alterarPres(v.id,p=>{for(const i of Object.values(p.itens))if(i.st){i.st='';i.obs='';i.em=Math.max(Date.now(),i.em+1)}if(p.sync)p.fila=true});
 }
 // Soma a presença do dia por função, para o efetivo do diário.
 async function efetivoDaPresenca(obraId,data){
@@ -135,7 +141,7 @@ async function efetivoDaPresenca(obraId,data){
 
 /* ---------- relatório do mês ---------- */
 async function telaMes(){
-  const h=location.hash;topo('Relatório do mês','#/presencas');const os=await ativos('obras');if(location.hash!==h)return;
+  const h=location.hash;topo('Presença do mês','#/');const os=await ativos('obras');if(location.hash!==h)return;
   $('#tela').innerHTML=`<label>Mês<input id="mes" type="month" value="${hoje().slice(0,7)}"></label><label>Obra<select id="ob"><option value="">Todas as obras</option>${os.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)}</option>`).join('')}</select></label><p class="leve">Presente conta 1 diária, meio dia conta 0,5 e falta aparece como F. ${GH.pronto()?'O relatório junta as presenças transmitidas por todos os celulares.':'Sem o GitHub configurado, entram só as presenças deste celular.'}</p>`;
   $('#rodape').innerHTML='<div><button class="b p" data-a="gerarmes">Gerar Excel</button></div>';
 }
@@ -153,28 +159,20 @@ async function gerarMes(){
   const bl=gerarXLSX([{nome:'Resumo',larguras:[34,20,...dias.map(()=>4.5),9,9],linhas:resumo,fixar:[4,1]},{nome:'Registros',larguras:[12,34,34,20,12,36,24],linhas:[['Data','Obra','Colaborador','Função','Situação','Observação','Marcado por'].map(cab),...reg],fixar:[1,0]}]);
   entregar(new File([bl],`Presenca_LLK_${mes}${ob?'_'+slug(obNome):''}.xlsx`,{type:bl.type}),'Excel pronto',nota);
 }
+async function aposMarcar(){ // atualiza contagem, efetivo e diário depois de cada toque
+  const p=await DB.ler('presencas',presId());if(p&&$('#cont'))mostrarContas(p);
+  if(await casarPresenca(D)){mudou();const e=$('#efres');if(e)e.innerHTML=resumoEf()}
+}
 const ACOES_PRESENCA={
-  async marcar(){
-    const os=await ativos('obras');if(!os.length){avisar('Cadastre a obra primeiro.');return ir('#/obra/nova')}
-    const j=$('#janela');j.innerHTML=`<h2>Marcar presença</h2><label>Data<input id="dp" type="date" value="${hoje()}" max="${hoje()}"></label><label>Obra</label>${os.map((o,i)=>`<button class="cartao" data-i="${i}"><b>${esc(o.nome)}</b>${esc(o.contratante)}</button>`).join('')}<button class="b l" data-i="-1">Cancelar</button>`;j.onclose=null;j.showModal();
-    j.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const d=$('#dp').value;if(+b.dataset.i<0)return j.close();if(!d||d>hoje())return avisar('Escolha uma data até hoje.');j.close();abrirPresenca(os[b.dataset.i],d)});
-  },
   async st(b){
-    const k=b.dataset.c,c=await DB.ler('colaboradores',k),p=await alterarPres(presAtual(),p=>marcarItem(p,c||{id:k,...p.itens[k]},p.itens[k]?.st===b.dataset.v?'':b.dataset.v)),st=p.itens[k].st,q=b.closest('.pr');
-    q.querySelectorAll('.st').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===st));q.querySelector('label').hidden=st!=='F'&&st!=='M';mostrarContas(p);
+    if(travado(D))return avisar('Diário assinado: a presença está travada.');
+    const k=b.dataset.c,c=await DB.ler('colaboradores',k),p=await alterarPres(presId(),p=>marcarItem(p,c||{id:k,...p.itens[k]},p.itens[k]?.st===b.dataset.v?'':b.dataset.v)),st=p.itens[k].st,q=b.closest('.pr');
+    q.querySelectorAll('.st').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===st));q.querySelector('label').hidden=st!=='F'&&st!=='M';await aposMarcar();
   },
-  async todos(){const cs=Object.fromEntries((await DB.todos('colaboradores')).map(c=>[c.id,c])),eq=JSON.parse($('#tela').dataset.eq);await alterarPres(presAtual(),p=>eq.forEach(k=>{if(!p.itens[k]?.st&&cs[k])marcarItem(p,cs[k],'P')}));telaPresenca(presAtual(),true)},
-  novocolab(){sessionStorage.setItem('voltaColab',location.hash);ir('#/colab/novo')},
-  async transpres(){await gravPres;await transmitirPres(presAtual())},gerarmes:gerarMes,
-  async puxar(){
-    avisar('Buscando a presença do dia...',30000);await trazerPres(D.obraId,D.data);
-    if(!await presentesDoDia(D.obraId,D.data))return avisar('Não há presença marcada para esta obra nesta data. Marque na aba Presenças.',6000);
-    if(D.efetivoManual&&!confirm('Trocar o efetivo digitado pelo da lista de presença?'))return;
-    D.efetivoManual=false;await casarPresenca(D);mudou();await salvar();redesenhar();avisar('Efetivo e relação de presentes vindos da presença.');
-  },
-  marcarobra(){abrirPresenca({id:D.obraId,nome:D.obra.nome},D.data)}
+  async todos(){if(travado(D))return;const cs=Object.fromEntries((await DB.todos('colaboradores')).map(c=>[c.id,c])),eq=CTX.eq.map(c=>c.id);await alterarPres(presId(),p=>eq.forEach(k=>{if(!p.itens[k]?.st&&cs[k])marcarItem(p,cs[k],'P')}));await casarPresenca(D);mudou();redesenhar()},
+  async novocolab(){if(!await exigirSenha())return;sessionStorage.setItem('voltaColab',location.hash);ir('#/colab/novo')},gerarmes:gerarMes
 };
-document.querySelector('#tela').addEventListener('input',e=>{const k=e.target.dataset.obs;if(k){const v=e.target.value;alterarPres(presAtual(),p=>{if(p.itens[k]){p.itens[k].obs=v;p.itens[k].em=Math.max(Date.now(),p.itens[k].em+1)}})}});
+document.querySelector('#tela').addEventListener('input',e=>{const k=e.target.dataset.obs;if(k&&D&&!travado(D)){const v=e.target.value;alterarPres(presId(),p=>{if(p.itens[k]){p.itens[k].obs=v;p.itens[k].em=Math.max(Date.now(),p.itens[k].em+1)}}).then(aposMarcar)}});
 
 /* ---------- carga inicial que vem junto com o app ---------- */
 async function aplicarCarga(){

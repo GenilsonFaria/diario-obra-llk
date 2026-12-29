@@ -23,16 +23,20 @@ App de diário de obra e presença para celular. Funciona sem internet, gera o P
 1. Foto do perfil > **Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token**.
 2. Em *Repository access*, marque **Only select repositories** e escolha só `diario-obra-dados`.
 3. Em *Permissions*, adicione **Contents** com **Read and write**.
-4. Defina a validade, gere e copie a chave. Crie uma chave para cada celular: se um aparelho sumir, você cancela só a dele.
+4. Defina a validade, gere e copie a chave. Uma chave só pode servir para todos os celulares, enviada pelo link de acesso (passo 4b).
 
 Nunca coloque a chave em arquivo do repositório público nem envie em grupo.
 
-## 4. Instalar no celular
-1. Abra o endereço do app no Chrome.
-2. Menu de três pontos > **Adicionar à tela inicial** > **Instalar**.
-3. No app: **Ajustes**, cole a chave e toque em **Salvar e testar**.
+## 4. Configurar o PC do supervisor
+1. Abra o endereço do app no navegador do PC, vá em **Ajustes**, cole a chave e clique em **Salvar e testar**.
+2. Em **Ajustes > Criar senha do supervisor**, defina a senha. Ela passa a valer em todos os celulares e é pedida para alterar obras, equipe e ajustes.
 
-No iPhone, use o Safari: Compartilhar > Adicionar à Tela de Início.
+## 4b. Liberar um celular (link de acesso)
+1. No PC: **Ajustes > Gerar link de acesso**, digite o nome da pessoa e envie pelo WhatsApp, no privado.
+2. A pessoa abre o link no **Chrome** do celular e toca em três pontinhos > **Instalar app**. Não precisa digitar nada.
+3. O link carrega a chave: quem tiver o link entra nos dados. Não encaminhe em grupos.
+4. Se alguém sair: no GitHub, apague a chave antiga e gere outra; cole a nova em Ajustes no PC e mande um link novo para quem continua. Quem ficou com a chave antiga vê o aviso "Acesso ao GitHub expirado".
+5. No iPhone o link precisa ser aberto no Safari, e o app instalado depois pela opção Adicionar à Tela de Início; se não funcionar, cole a chave em Ajustes no próprio app.
 
 ## 5. Cadastrar a equipe (uma vez só)
 1. Aba **Obras**: cadastre as obras.
@@ -48,7 +52,7 @@ Para o celular novo já abrir com as obras e a equipe, sem colar lista:
 Atenção: o repositório do app é público, então esse arquivo mostra os nomes e funções da equipe para quem tiver o endereço. A chave do GitHub nunca vai nele.
 
 ## Presença e diário
-A presença marcada na aba Presenças preenche sozinha o efetivo e a **relação de presentes** do diário da mesma obra e data, inclusive o que outro celular marcou. Isso vale até a primeira assinatura; depois o diário fica congelado. Ao transmitir o diário, a presença do dia vai junto. Se você digitar o efetivo à mão, o app para de usar a presença até você tocar em **Voltar a usar a presença**.
+A presença é marcada **dentro do diário**, na etapa **Equipe**: um diário por obra e por dia, com Presente, Meio dia ou Falta para cada colaborador. O efetivo por função e a relação de presentes se montam sozinhos e saem no PDF. Se dois celulares abrirem o diário da mesma obra e data, as marcações se juntam. Depois da primeira assinatura, a presença daquele diário fica travada. Ao transmitir o diário, a presença vai junto. O Excel de presença do mês fica na aba Diários.
 
 ## Atualizar o app
 Envie os arquivos novos para `diario-obra-llk` por **Upload files**, por cima dos antigos. Os celulares pegam a versão nova ao abrir com internet. Os dados não são apagados.
