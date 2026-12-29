@@ -138,7 +138,7 @@ async function telaAjustes() {
     GH.salvarCfg({ nome: f.nome.trim(), dono: f.dono.trim(), repo: f.repo.trim(), token: f.token.trim() || c.token }); $('#res').textContent = 'Testando a conexão...';
     if (!GH.pronto()) return $('#res').textContent = 'Falta colar a chave de acesso.';
     try { const r = await GH.repo(); $('#res').textContent = !r.private ? 'Atenção: este repositório é PÚBLICO. Qualquer pessoa veria os diários e as fotos. Troque para privado no GitHub antes de transmitir.' : r.permissions && !r.permissions.push ? 'Conectou, mas sem permissão para gravar. Na chave, marque Contents: Read and write.' : 'Conexão certa. Pode transmitir.'; if (r.private) sincFundo(''); }
-    catch (x) { $('#res').textContent = x.message; }
+    catch (x) { $('#res').textContent = x.status === 401 ? 'Chave inválida ou vencida. Gere outra no GitHub e cole aqui.' : x.message; }
   };
   const s = $('#sair'); if (s) s.onclick = () => { if (confirm('Apagar a chave deste celular?')) { GH.salvarCfg({ ...c, token: '' }); rota(); } };
 }
@@ -186,7 +186,7 @@ const ETAPAS = {
     ${D.fotos.length ? '' : '<p class="leve">Nenhuma foto. As fotos são reduzidas pelo app para ocupar pouco espaço.</p>'}<div class="fotos">${D.fotos.map((f, i) => `<figure><img data-img="${esc(f.id)}" alt="Foto ${i + 1}"><div>${inp(`fotos.${i}.legenda`, `Legenda da foto ${i + 1}`, f.legenda)}<button class="rem" data-a="remfoto" data-i="${i}">Remover</button></div></figure>`).join('')}</div>`,
   fim: () => `<h2>Assinaturas</h2><p class="leve">Depois da primeira assinatura, o diário fica travado para edição.</p>${[['sup', 'Supervisor'], ['eng', 'Engenheiro da obra']].map(([k, r]) => { const a = D.ass[k]; return `<div class="cartao ass"><b>${r}</b>${a ? `<img src="${esc(a.img)}" alt="Assinatura de ${esc(a.nome)}">${esc(a.nome)}<br><span class="leve">${a.reg ? esc(a.reg) + '. ' : ''}Assinado em ${new Date(a.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>` : `<button class="b p l" data-a="assinar" data-v="${k}">Assinar</button>`}</div>`; }).join('')}
     ${D.obsEng ? `<div class="cartao"><b>Observações do engenheiro</b>${esc(D.obsEng).replace(/\n/g, '<br>')}</div>` : ''}
-    <h2>Relatório</h2><button class="b p l" data-a="pdf">Gerar PDF para WhatsApp</button><button class="b l" data-a="enviar">Transmitir para o GitHub</button><p>${etiquetas(D)}</p>
+    <h2>Relatório</h2>${D.sync?.rev === D.rev ? '<button class="b p l" data-a="pdf">Enviar PDF pelo WhatsApp</button>' : '<button class="b p l" data-a="pdf">Transmitir e enviar pelo WhatsApp</button><p class="leve">O PDF só é liberado depois que o diário chega ao GitHub, para a administração receber tudo.</p><button class="b l" data-a="enviar">Só transmitir</button>'}<p>${etiquetas(D)}</p>
     ${D.sync ? `<p class="leve">Última transmissão: ${new Date(D.sync.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>` : ''}<h2>Outras opções</h2><button class="b x l" data-a="excluir">Excluir diário deste celular</button>`
 };
 const totalEq = () => D.efetivo.reduce((s, e) => s + (+e.p || 0), 0);
@@ -271,7 +271,7 @@ async function assinar(k) {
 const nomePDF = d => `Diario_${slug(d.obra.nome)}_${d.data}_RDO-${String(d.numero).padStart(3, '0')}.pdf`;
 const fotosDe = async d => (await Promise.all(d.fotos.map(async f => { const x = await DB.ler('fotos', f.id); return x && { ...x, legenda: f.legenda }; }))).filter(Boolean);
 async function abrirPDF() {
-  if (await casarPresenca(D, true)) mudou();
+  if (D.sync?.rev !== D.rev) return avisar('Transmita o diário antes de enviar o PDF.');
   await salvar(); const d = structuredClone(D); avisar('Montando o PDF...', 60000); await new Promise(r => setTimeout(r, 30));
   entregar(new File([gerarPDF(d, await fotosDe(d))], nomePDF(d), { type: 'application/pdf' }), 'PDF pronto', d.ass.sup && d.ass.eng ? '' : 'Ainda falta assinatura neste diário.');
 }
@@ -289,7 +289,7 @@ let enviando = false;
 async function transmitir(id, silencioso) {
   if (enviando) return silencioso || avisar('Já há uma transmissão em andamento.');
   if (!GH.pronto()) return avisar('Configure o GitHub em Ajustes primeiro.');
-  enviando = true;
+  enviando = true; let ok = false;
   const marcar = async f => { if (D?.id === id) { f(D); await salvar(); } else { const x = await DB.ler('diarios', id); if (x) { f(x); await DB.gravar('diarios', x); } } };
   try {
     if (D?.id === id) { if (await casarPresenca(D, true)) mudou(); await salvar(); }
@@ -304,11 +304,12 @@ async function transmitir(id, silencioso) {
     const msg = `RDO ${d.numero} ${d.obra.nome} ${dataBR(d.data)}`;
     await GH.enviarPasta(pasta, arqs, msg, (n, t) => avisar(`Transmitindo ${n} de ${t}...`, 120000));
     await marcar(x => { x.sync = { rev: d.rev, pasta, em: Date.now() }; x.fila = false; }); const pid = `${d.data}_${d.obraId}`, pr = await DB.ler('presencas', pid); if (pr && !(pr.sync && pr.sync.ate >= ultimo(pr.itens))) await transmitirPres(pid, true);
-    avisar(pr ? 'Diário e presença do dia transmitidos para o GitHub.' : 'Diário transmitido para o GitHub.'); sincFundo('');
+    avisar(pr ? 'Diário e presença do dia transmitidos para o GitHub.' : 'Diário transmitido para o GitHub.'); sincFundo(''); ok = true;
   } catch (e) {
     if (e.rede) { await marcar(x => { x.fila = true; }); avisar('Sem internet. O diário está salvo e será transmitido quando a conexão voltar, com o app aberto.', 7000); }
     else avisar(e.message, 8000);
   } finally { enviando = false; if (D?.id === id && location.hash.endsWith('/fim') && !$('#janela').open) telaDiario(id, 'fim'); else if (/^(#\/(diarios)?)?$/.test(location.hash)) telaInicio(); }
+  return ok;
 }
 async function fila() { if (!navigator.onLine || !GH.pronto()) return; for (const d of await DB.todos('diarios')) if (d.fila) await transmitir(d.id, true); for (const p of await DB.todos('presencas')) if (p.fila) await transmitirPres(p.id, true); sincFundo(location.hash); }
 addEventListener('online', fila);
@@ -332,7 +333,16 @@ const ACOES = {
   rem(b) { const l = D[b.dataset.l], x = l[b.dataset.i]; if ((x.desc || x.nome || +x.p) && !confirm('Remover este item?')) return; l.splice(b.dataset.i, 1); mudou(); redesenhar(); },
   async remfoto(b) { if (!confirm('Remover esta foto?')) return; const [f] = D.fotos.splice(b.dataset.i, 1); mudou(); await salvar(); await DB.apagar('fotos', f.id); redesenhar(); },
   async reabrir() { if (!confirm('Reabrir apaga as duas assinaturas. Será preciso assinar de novo. Continuar?')) return; D.ass = { sup: null, eng: null }; mudou(); await salvar(); redesenhar(); },
-  assinar: b => assinar(b.dataset.v), pdf: abrirPDF,
+  assinar: b => assinar(b.dataset.v), async pdf() {
+    if (D.sync?.rev !== D.rev) {
+      if (!(D.ass.sup && D.ass.eng) && !confirm('Ainda falta assinatura. Transmitir assim mesmo?')) return;
+      if (!GH.pronto()) return avisar('O GitHub ainda não foi configurado neste aparelho. O PDF só é liberado depois da transmissão.', 8000);
+      const id = D.id;
+      if (!await transmitir(id)) return avisar(navigator.onLine ? 'O PDF só é liberado depois da transmissão. Tente de novo.' : 'Sem internet. O diário fica salvo e é transmitido quando o sinal voltar; depois disso o PDF é liberado.', 8000);
+      if (D?.id !== id || D.sync?.rev !== D.rev) return;
+    }
+    abrirPDF();
+  },
   enviar() { if (D.ass.sup && D.ass.eng || confirm('Ainda falta assinatura. Transmitir assim mesmo?')) transmitir(D.id); },
   async excluir() {
     if (!confirm(D.sync?.rev === D.rev ? 'Excluir deste celular? A cópia no GitHub continua lá.' : 'ATENÇÃO: a versão atual deste diário ainda não foi transmitida e será perdida. Excluir mesmo assim?')) return;

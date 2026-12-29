@@ -1,5 +1,5 @@
 // Guarda o app no celular para abrir sem internet. Com internet, busca sempre a versão mais nova.
-const CACHE='diario-llk-v5';
+const CACHE='diario-llk-v6';
 const ARQ=['./','index.html','estilo.css','app.js','presenca.js','acesso.js','planilha.js','github.js','relatorio.js','jspdf.umd.min.js','manifest.webmanifest','icone-192.png','icone-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ARQ)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('diario-llk-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

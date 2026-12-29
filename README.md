@@ -54,6 +54,9 @@ Atenção: o repositório do app é público, então esse arquivo mostra os nome
 ## Presença e diário
 A presença é marcada **dentro do diário**, na etapa **Equipe**: um diário por obra e por dia, com Presente, Meio dia ou Falta para cada colaborador. O efetivo por função e a relação de presentes se montam sozinhos e saem no PDF. Se dois celulares abrirem o diário da mesma obra e data, as marcações se juntam. Depois da primeira assinatura, a presença daquele diário fica travada. Ao transmitir o diário, a presença vai junto. O Excel de presença do mês fica na aba Diários.
 
+## Envio do PDF
+O PDF do diário só é liberado depois que o diário chega ao GitHub. O botão **Transmitir e enviar pelo WhatsApp** transmite primeiro; sem internet, o diário fica salvo e o PDF é liberado depois da transmissão. Se o diário for alterado depois, é preciso transmitir de novo.
+
 ## Atualizar o app
 Envie os arquivos novos para `diario-obra-llk` por **Upload files**, por cima dos antigos. Os celulares pegam a versão nova ao abrir com internet. Os dados não são apagados.
 
